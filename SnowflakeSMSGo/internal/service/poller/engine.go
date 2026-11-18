@@ -481,17 +481,17 @@ func (e *Engine) execTask(ctx context.Context, t *TaskConfig, triggerType int) {
 			// 渠道开启取码日志时，把资源方接口原始返回写入 log/fetch/YYYYMMDD/app_api_<资源方>.log
 			if chCfg, ok := channelCfg[order.ChannelID]; ok && chCfg.IsFetchLog == 1 {
 				core.LogSub("fetch", fmt.Sprintf("api_%d", order.SourceType),
-					fmt.Sprintf("source_task_id=%s task_id=%s resp=%s err=%s",
-						order.SourceTaskID, order.TaskID, fr.Raw, fr.Err))
+					fmt.Sprintf("source_task_id=%s task_id=%s req=%s resp=%s err=%s",
+						order.SourceTaskID, order.TaskID, fr.Req, fr.Raw, fr.Err))
 			}
 			// 资源方18：订单进入过期前最后一分钟（remain<=60，含过期后等待过期任务执行的空窗期，
-			// 此时因窗口延长仍会取到码）时，无条件记录取码原始返回，
-			// 用于区分"资源方到点未来码"与"来码但更新失败"
+			// 此时因窗口延长仍会取到码）时，无条件记录取码原始返回与请求参数，
+			// 用于区分"资源方到点未来码"与"来码但更新失败"，并支持 a=1002 参数错误排查
 			if order.SourceType == 18 {
 				if remain := order.CreateTime + int64(config.C().Expire.OrderExpireSeconds) - time.Now().Unix(); remain <= 60 {
 					core.LogSub("fetch", "api_18",
-						fmt.Sprintf("expire_last_minute=1 remain=%ds source_task_id=%s task_id=%s resp=%s err=%s",
-							remain, order.SourceTaskID, order.TaskID, fr.Raw, fr.Err))
+						fmt.Sprintf("expire_last_minute=1 remain=%ds source_task_id=%s task_id=%s req=%s resp=%s err=%s",
+							remain, order.SourceTaskID, order.TaskID, fr.Req, fr.Raw, fr.Err))
 				}
 			}
 			if !fr.OK {

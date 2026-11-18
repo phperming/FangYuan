@@ -19,6 +19,7 @@ type FetchResult struct {
 	OK    bool
 	Err   string
 	Raw   string // 资源方接口原始返回（渠道开启取码日志时写入文件）
+	Req   string // 实际请求 URL（不含密钥；目前仅资源方18记录，排查参数错误如 a=1002 用）
 }
 
 // fetchErr 组装拉取失败原因：err 非空返回请求错误，否则返回业务码异常及实际值
@@ -203,6 +204,12 @@ func FetchCode(order *model.Order, cfg map[int]model.ChannelConfig, productMap m
 	ch := chOf(cfg, order.ChannelID)
 	st := order.SourceType
 
+	// 渠道配置缺失（被禁用/删除/未同步）时凭据为零值，请求资源方必然失败
+	// （如资源方18 id 为空报 a=1002 参数错误），不再发无效请求，直接返回可读原因
+	if ch.Channel == "" && ch.SecretKey == "" {
+		return FetchResult{Err: fmt.Sprintf("渠道配置缺失或已禁用: channel_id=%d", order.ChannelID)}
+	}
+
 	extractMatch := func(vcode string) string {
 		if vcode != "" {
 			return ordersvc.MatchCode(order.ProductID, vcode)
@@ -370,21 +377,21 @@ func FetchCode(order *model.Order, cfg map[int]model.ChannelConfig, productMap m
 		return FetchResult{Vcode: vcode, OK: vcode != "", Raw: jsonStr(res)}
 
 	case 18: // 资源方十八：保留原始响应体，JSON 解析失败时原文也不丢，便于排查资源方是否来码
-		body, err := provider.ApiEighteen{}.GetCodeRaw(map[string]interface{}{"orderNo": order.SourceTaskID}, ch)
+		body, req, err := provider.ApiEighteen{}.GetCodeRaw(map[string]interface{}{"orderNo": order.SourceTaskID}, ch)
 		raw := truncStr(string(body), 2000)
 		if err != nil {
-			return FetchResult{Err: fetchErr(err, nil), Raw: raw}
+			return FetchResult{Err: fetchErr(err, nil), Raw: raw, Req: req}
 		}
 		res, derr := provider.DecodeMap(body)
 		if derr != nil {
-			return FetchResult{Err: "响应解析失败: " + truncStr(derr.Error(), 100), Raw: raw}
+			return FetchResult{Err: "响应解析失败: " + truncStr(derr.Error(), 100), Raw: raw, Req: req}
 		}
 		code := mapInt(res, "a")
 		if code != 1001 && code != 1011 {
-			return FetchResult{Err: fetchErr(nil, res, "a"), Raw: raw}
+			return FetchResult{Err: fetchErr(nil, res, "a"), Raw: raw, Req: req}
 		}
 		vcode := mapStr(res, "c")
-		return FetchResult{Vcode: vcode, OK: vcode != "", Raw: raw}
+		return FetchResult{Vcode: vcode, OK: vcode != "", Raw: raw, Req: req}
 	}
 	return FetchResult{Err: fmt.Sprintf("不支持的资源方类型: %d", st)}
 }

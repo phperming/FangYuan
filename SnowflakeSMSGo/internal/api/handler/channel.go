@@ -10,6 +10,7 @@ import (
 
 	"snowflake-sms/internal/core"
 	"snowflake-sms/internal/database"
+	"snowflake-sms/internal/model"
 	"snowflake-sms/internal/service/ordersvc"
 )
 
@@ -130,21 +131,32 @@ func ChannelAdd(c *gin.Context) {
 			"is_fetch_log": isFetchLog,
 		})
 	} else {
-		err := database.DB().Table("channel_config").Create(map[string]interface{}{
-			"name": name, "channel": channel, "secretkey": secretKey, "status": status,
-			"remark": remark, "source_type": sourceType, "curl_ip": curlIP, "chn": chn,
-			"currency": currency, "req_rate": reqRate, "cp": cp,
-			"create_time": now, "update_time": now,
-			"is_fetch_log": isFetchLog,
-		}).Error
-		if err != nil {
+		ch := model.ChannelConfig{
+			Name: name, Channel: channel, SecretKey: secretKey, Status: status,
+			Remark: remark, SourceType: sourceType, CurlIP: curlIP, Chn: chn,
+			Currency: currency, ReqRate: reqRate, Cp: cp, IsFetchLog: isFetchLog,
+			CreateTime: now, UpdateTime: now,
+		}
+		if err := database.DB().Table("channel_config").Create(&ch).Error; err != nil {
 			core.ReturnJson(c, -1, err.Error(), nil)
 			return
 		}
+		id = ch.ID
 	}
-	// 同步 redis 渠道配置
-	ordersvc.SyncRedisChannelConfig()
+	syncChannelRedis(id)
 	core.ReturnJson(c, 0, "success", nil)
+}
+
+// syncChannelRedis 渠道变更后同步 redis：
+// 全量映射 sms:channel_config（后台轮询取码用）+ 单渠道映射 sms:channel_map:{id}（sms-api 取号/取码/日志开关用）
+// 同步失败仅记日志不阻断接口（DB 已是最新，sms-api 侧有本地缓存过期兜底）
+func syncChannelRedis(channelID int) {
+	if err := ordersvc.SyncRedisChannelConfig(); err != nil {
+		core.Logf("channel", "同步渠道全量配置到 redis 失败: %v", err)
+	}
+	if err := ordersvc.SyncRedisChannelConfigByChannelID(channelID); err != nil {
+		core.Logf("channel", "同步渠道 %d 映射到 redis 失败: %v", channelID, err)
+	}
 }
 
 // ChannelDel 删除渠道（软删 status=3）
@@ -165,7 +177,7 @@ func ChannelDel(c *gin.Context) {
 		core.ReturnJson(c, -1, "渠道不存在或已删除", nil)
 		return
 	}
-	ordersvc.SyncRedisChannelConfig()
+	syncChannelRedis(id)
 	core.ReturnJson(c, 0, "success", nil)
 }
 
@@ -204,6 +216,8 @@ func SetChannelLimit(c *gin.Context) {
 				Updates(map[string]interface{}{"status": 2, "update_time": now})
 		}
 	}
+	// config_pids 嵌在单渠道映射里，限号变化必须同步 sms:channel_map:{id}，否则 sms-api 用旧值
+	syncChannelRedis(channelID)
 	core.ReturnJson(c, 0, "success", nil)
 }
 
@@ -234,6 +248,7 @@ func SetCountryPrice(c *gin.Context) {
 	}
 	database.DB().Table("channel_config").Where("id = ?", channelID).
 		Updates(map[string]interface{}{"cp": cp, "update_time": time.Now().Unix()})
+	syncChannelRedis(channelID)
 	core.ReturnJson(c, 0, "success", nil)
 }
 
@@ -247,5 +262,6 @@ func SetCountry(c *gin.Context) {
 	}
 	database.DB().Table("channel_config").Where("id = ?", channelID).
 		Updates(map[string]interface{}{"chn": chn, "update_time": time.Now().Unix()})
+	syncChannelRedis(channelID)
 	core.ReturnJson(c, 0, "success", nil)
 }

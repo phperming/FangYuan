@@ -2,14 +2,15 @@ package cronjob
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"snowflake-sms/internal/core"
 	"snowflake-sms/internal/database"
+	"snowflake-sms/internal/service/ordersvc"
 )
 
 // ---------------------------------------------------------------------------
@@ -256,44 +257,10 @@ func checkChannelLimit(ctx context.Context) (foundNum, successNum, failNum int, 
 			continue
 		}
 		// 同步该渠道映射到 redis（对齐 BaseService::syncRedisChannelConfigByChannelId）
-		syncChannelMap(cid)
+		if err := ordersvc.SyncRedisChannelConfigByChannelID(cid); err != nil {
+			core.Logf("channel", "check_channel_limit 同步渠道 %d 映射到 redis 失败: %v", cid, err)
+		}
 		successNum++
 	}
 	return foundNum, successNum, failNum, ""
-}
-
-// syncChannelMap 单渠道映射同步：SET sms:channel_map:{cid} = JSON（对齐 PHP）
-func syncChannelMap(cid int) {
-	var data struct {
-		Name       string `gorm:"column:name" json:"name"`
-		Channel    string `gorm:"column:channel" json:"channel"`
-		Secretkey  string `gorm:"column:secretkey" json:"secretkey"`
-		Status     int    `gorm:"column:status" json:"status"`
-		SourceType int    `gorm:"column:source_type" json:"source_type"`
-		LimitPids  string `gorm:"column:limit_pids" json:"limit_pids"`
-		CurlIP     string `gorm:"column:curl_ip" json:"curl_ip"`
-		Cp         string `gorm:"column:cp" json:"cp"`
-		Chn        string `gorm:"column:chn" json:"chn"`
-		ReqRate    int    `gorm:"column:req_rate" json:"req_rate"`
-		IsFetchLog int    `gorm:"column:is_fetch_log" json:"is_fetch_log"`
-	}
-	database.DB().Table("channel_config").
-		Select("name, channel, secretkey, status, source_type, limit_pids, curl_ip, cp, chn, req_rate, is_fetch_log").
-		Where("id = ?", cid).Scan(&data)
-	var pids []int
-	database.DB().Table("channel_config_limit").Select("product_id").
-		Where("channel_id = ? AND status = 1", cid).Scan(&pids)
-	strPids := make([]string, len(pids))
-	for i, p := range pids {
-		strPids[i] = strconv.Itoa(p)
-	}
-	m := map[string]interface{}{
-		"name": data.Name, "channel": data.Channel, "secretkey": data.Secretkey,
-		"status": data.Status, "source_type": data.SourceType, "limit_pids": data.LimitPids,
-		"curl_ip": data.CurlIP, "cp": data.Cp, "chn": data.Chn, "req_rate": data.ReqRate,
-		"is_fetch_log": data.IsFetchLog,
-		"config_pids":  strings.Join(strPids, ","),
-	}
-	bs, _ := json.Marshal(m)
-	database.R().Set(context.Background(), fmt.Sprintf("sms:channel_map:%d", cid), bs, 0)
 }

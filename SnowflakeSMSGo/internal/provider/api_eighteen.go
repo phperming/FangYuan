@@ -29,15 +29,18 @@ func (a ApiEighteen) GetPhone(param map[string]interface{}, ch Channel) (map[str
 	return decodeMap(httpx.Default().Get(u, a.headers(ch)))
 }
 
-// GetCodeRaw 验证码获取请求，返回原始响应体。
-// 与 GetCode 的区别：JSON 解析失败时原文也不丢，取码日志要记录资源方实际返回
-func (a ApiEighteen) GetCodeRaw(param map[string]interface{}, ch Channel) ([]byte, error) {
+// GetCodeRaw 验证码获取请求，返回原始响应体、实际请求 URL 和错误。
+// 与 GetCode 的区别：JSON 解析失败时原文也不丢，取码日志要记录资源方实际返回；
+// req 原样回显请求参数（URL 不含密钥，密钥只经 sha256 放在请求头），资源方报参数错误（如 a=1002）时据此排查
+func (a ApiEighteen) GetCodeRaw(param map[string]interface{}, ch Channel) ([]byte, string, error) {
 	u := fmt.Sprintf("%s/api/sms?id=%s&order_id=%s",
 		apiEighteenBaseURL, ch.Channel, strVal(param["orderNo"]))
-	return httpx.Default().Get(u, a.headers(ch))
+	body, err := httpx.Default().Get(u, a.headers(ch))
+	return body, u, err
 }
 
 // GetCode 验证码获取接口
 func (a ApiEighteen) GetCode(param map[string]interface{}, ch Channel) (map[string]interface{}, error) {
-	return decodeMap(a.GetCodeRaw(param, ch))
+	body, _, err := a.GetCodeRaw(param, ch)
+	return decodeMap(body, err)
 }

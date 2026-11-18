@@ -103,16 +103,40 @@ go poller.E().Start(ctx)
 log/fetch/YYYYMMDD/app_api_<资源方ID>.log
 ```
 
-每行格式：`[时间] source_task_id=xxx task_id=xxx resp=<原始返回JSON/文本> err=<失败原因，成功为空>`
+每行格式：`[时间] source_task_id=xxx task_id=xxx req=<请求URL，不含密钥> resp=<原始返回JSON/文本> err=<失败原因，成功为空>`
+
+> `req=` 目前仅资源方18记录（取码 URL 无密钥，密钥经 sha256 放请求头），资源方报参数错误
+> （如 a=1002 参数错误）时直接对照 URL 里的 id/order_id 排查。
+
+> 开关改动最长 3 分钟内在 sms-api 生效（sms-api 本地缓存 180s），poller 侧下次取码立即生效。
+
+### 渠道配置 redis 同步（两个键，改渠道必须同步）
+
+渠道配置在 redis 里有两个键，消费方不同，后台所有改渠道的入口都必须同时刷新：
+
+| 键 | 消费方 | 内容 |
+|---|---|---|
+| `sms:channel_config` | 本后台 poller 取码、渠道余额同步（`GetRedisChannelConfig`） | 全部启用渠道（status=1）的 map |
+| `sms:channel_map:{渠道ID}` | sms-api 取号/取码（`GetChannelByID`，含渠道启停判断、is_fetch_log 开关、限号产品） | 单渠道配置（不限 status，禁用也覆盖写入） |
+
+后台改渠道入口（channelAdd/channelDel/setChannelLimit/setCountryPrice/setCountry、check_channel_limit 定时任务）
+统一走 `ordersvc.SyncRedisChannelConfig` + `ordersvc.SyncRedisChannelConfigByChannelID`（对齐 PHP 的
+`syncRedisChannelConfig` + `syncRedisChannelConfigByChannelId`）。
+
+**教训**：Go 版重构初期漏了单渠道键同步，sms-api 读到的是第一次访问时反写的旧值（redis 永不过期），
+表现为"渠道禁用了还能取号、新渠道开了取不到号（未接入用户渠道配置时）、is_fetch_log 开了 sms-api 不记日志"。
+sms-api 侧是 本地缓存(180s) → redis(永不过期) → DB 反写 三级缓存，redis 键被刷新后最长 180s 全量生效。
 
 ### 资源方18：过期前最后一分钟取码日志（无条件记录）
 
 无论渠道取码日志开关是否开启，资源方18的订单进入**过期前最后一分钟**（剩余有效期 ≤60 秒，
-含过期后等待过期任务执行的空窗期）后，每一次取码请求的原始返回都会写入
-`log/fetch/YYYYMMDD/app_api_18.log`，行首带 `expire_last_minute=1 remain=<剩余秒数>`。
+含过期后等待过期任务执行的空窗期）后，每一次取码请求的原始返回和请求参数（`req=` 完整 URL，
+不含密钥）都会写入 `log/fetch/YYYYMMDD/app_api_18.log`，行首带 `expire_last_minute=1 remain=<剩余秒数>`。
 拿订单 task_id 查这个文件即可区分两种"没取到码"：
 
 - 文件里**没有**该订单的记录 → 订单在过期前最后一分钟根本没被取码（查任务是否启用/窗口/调度）
+- 记录里 `req=` 的 `id=` 为空、err=渠道配置缺失 → 订单所属渠道被禁用/删除或配置未同步，
+  poller 拿不到渠道凭据（不再请求资源方，直接失败；曾表现为资源方返回 `{"a":"1002"}` 参数错误）
 - 记录里 `resp` 一直没有验证码字段 → **资源方到点未来码**
 - 记录里 `resp` 已有验证码但订单最终没码 → 看是否有 `fetch_ok_update_fail` 行：
   已取到码但订单更新失败（`vcode=xxx err=<失败原因>`），按 err 排查数据库/事务问题
