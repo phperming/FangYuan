@@ -1,0 +1,86 @@
+# SnowflakeSMS Go 版配置
+app:
+  name: SnowflakeSMS-Go
+  env: prod
+  port: 8080
+  # JWT 密钥（与原 PHP config/config.php JWT_KEY 保持一致）
+  jwt_key: snowflake_sms_jwt_key_2023
+  # 日志目录
+  log_dir: ./log
+
+# 数据库（与原 ThinkPHP 项目一致）
+mysql:
+  host: 127.0.0.1
+  port: 18806
+  database: sms_api
+  username: dev_user
+  password: PandaPay@2025
+  charset: utf8mb4
+  # 连接池配置（高并发场景）
+  max_open_conns: 100
+  max_idle_conns: 50
+  conn_max_lifetime: 3600
+  conn_max_idle_time: 600
+  # 慢查询阈值(ms)
+  slow_threshold: 500
+
+# Redis（与原 PHP config/config.php REDIS_DB 保持一致）
+redis:
+  host: 127.0.0.1
+  port: 6779
+  password: "Asd@123456"
+  db: 0
+  pool_size: 100
+  min_idle_conns: 20
+
+# HTTP 客户端（请求资源方核心优化参数）
+http:
+  # 单次请求总超时(秒)，与原 cURL 8s 对齐
+  timeout: 8
+  # 建立连接超时(秒)，含 TCP 握手
+  dial_timeout: 3
+  # TLS 握手超时(秒)
+  tls_handshake_timeout: 3
+  # 空闲连接池上限
+  max_idle_conns: 512
+  # 单主机最大空闲连接数（资源方域名固定，大量复用）
+  max_idle_conns_per_host: 128
+  # 单主机最大连接数，0 表示不限制
+  max_conns_per_host: 0
+  # 空闲连接保留时长(秒)
+  idle_conn_timeout: 90
+  # DNS 缓存时长(秒)，消除高并发下 DNS 解析超时问题
+  dns_cache_ttl: 300
+  # DNS 解析超时(秒)
+  dns_resolve_timeout: 2
+
+# 验证码轮询引擎（替代原“每个资源方一条10秒定时任务”的方案）
+poller:
+  # 全局并发上限（信号量），防止协程过多压垮本机
+  global_concurrency: 500
+  # 单资源方并发上限
+  per_source_concurrency: 100
+  # 每次轮询查询的订单时间窗口(秒)，默认6分钟
+  period_valid: 360
+  # 资源方一/十窗口
+  period_valid_source_one: 330
+  # 调度器刷新任务配置的间隔(秒)
+  scheduler_refresh_interval: 10
+  # 订单处理 worker 数（管道消费端）：取码协程高并发请求资源方，取到码后进管道，
+  # 由固定 worker 串行执行事务，保护数据库（对齐原 PHP Channel 模型）
+  order_workers: 10
+
+# 订单过期处理
+expire:
+  # 订单多久没结果判定过期(秒)，6分钟
+  order_expire_seconds: 360
+
+# 资源方配置（与原 config/api.php 对齐）
+# 注意：本系统客户通过 API 主动查询验证码，不存在回调客户的机制
+source:
+  one:
+    period_valid: 300
+  two:
+    period_valid: 360
+  three:
+    period_valid: 360

@@ -1,0 +1,15 @@
+[Unit]
+Description=sms-api Go server
+After=network.target mysqld.service redis.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/wwwroot/FangYuan/ApiServer
+ExecStart=/home/wwwroot/FangYuan/ApiServer/sms-api -conf /home/wwwroot/FangYuan/ApiServer/configs/config.yaml
+Restart=always
+RestartSec=3
+LimitNOFILE=1024000
+LimitNPROC=65535
+
+[Install]
+WantedBy=multi-user.target

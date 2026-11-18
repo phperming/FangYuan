@@ -1,0 +1,85 @@
+# 过期订单处理
+* * * * * curl -m 3600 'http://127.0.0.1:8089/api/crontab/expireOrder' > /dev/null 2>&1
+
+# 订单统计脚本，每天0点过40分运行一次（对于中国时区来说是8点40跑）
+36 0 * * * curl -m 3600 'http://127.0.0.1:8089/api/crontab/orderStat?type=1' > /dev/null 2>&1
+
+# 订单统计脚本，每天0点过50分运行一次（对于中国时区来说是8点50跑）
+58 0 * * * curl -m 3600 'http://127.0.0.1:8089/api/crontab/orderStat?type=2' > /dev/null 2>&1
+
+# 用户消费统计数据脚本，每天0点过30分运行一次（对于中国时区来说是8点半跑）
+30 0 * * * curl -m 3600 'http://127.0.0.1:8089/api/crontab/userConsumeStat' > /dev/null 2>&1
+
+# 过期订单修复处理
+*/20 * * * * curl -m 3600 'http://127.0.0.1:8089/api/crontab/expireOrderRepair' > /dev/null 2>&1
+
+# 删除order_before表数据，1小时/次
+0 * * * * sleep 1;curl -m 3600 'http://127.0.0.1:8089/api/crontab/deleteOrderBefore' > /dev/null 2>&1
+
+# 资源方一获取验证码, 10秒/次  脚本分开跑
+#* * * * * curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=0&num=2' > /dev/null 2>&1
+#* * * * * sleep 10;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=0&num=2' > /dev/null 2>&1
+#* * * * * sleep 20;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=0&num=2' > /dev/null 2>&1
+#* * * * * sleep 30;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=0&num=2' > /dev/null 2>&1
+#* * * * * sleep 40;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=0&num=2' > /dev/null 2>&1
+#* * * * * sleep 50;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=0&num=2' > /dev/null 2>&1
+
+#* * * * * sleep 1;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=1&num=2' > /dev/null 2>&1
+#* * * * * sleep 11;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=1&num=2' > /dev/null 2>&1
+#* * * * * sleep 21;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=1&num=2' > /dev/null 2>&1
+#* * * * * sleep 31;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=1&num=2' > /dev/null 2>&1
+#* * * * * sleep 41;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=1&num=2' > /dev/null 2>&1
+#* * * * * sleep 51;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=1&period_type=1&num=2' > /dev/null 2>&1
+
+# 资源方二获取验证码, 10秒/次
+#* * * * * sleep 2;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=2' > /dev/null 2>&1
+#* * * * * sleep 12;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=2' > /dev/null 2>&1
+#* * * * * sleep 22;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=2' > /dev/null 2>&1
+#* * * * * sleep 32;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=2' > /dev/null 2>&1
+#* * * * * sleep 42;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=2' > /dev/null 2>&1
+#* * * * * sleep 52;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=2' > /dev/null 2>&1
+
+#资源方三获取验证码,20秒/次
+#* * * * * sleep 3;curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=3' > /dev/null 2>&1
+#* * * * * sleep 23;curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=3' > /dev/null 2>&1
+#* * * * * sleep 43;curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=3' > /dev/null 2>&1
+
+#资源方四获取验证码,20秒/次
+#* * * * * sleep 1;curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=4' > /dev/null 2>&1
+#* * * * * sleep 21;curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=4' > /dev/null 2>&1
+#* * * * * sleep 41;curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=4' > /dev/null 2>&1
+
+#资源方五获取验证码,20秒/次
+#* * * * * curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=5' > /dev/null 2>&1
+#* * * * * sleep 20;curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=5' > /dev/null 2>&1
+#* * * * * sleep 40;curl -m 30 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=5' > /dev/null 2>&1
+
+# 资源方六获取验证码, 10秒/次
+* * * * * sleep 1;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=6' > /dev/null 2>&1
+* * * * * sleep 11;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=6' > /dev/null 2>&1
+* * * * * sleep 21;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=6' > /dev/null 2>&1
+* * * * * sleep 31;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=6' > /dev/null 2>&1
+* * * * * sleep 41;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=6' > /dev/null 2>&1
+* * * * * sleep 51;curl -m 20 'http://127.0.0.1:9501/api/swoole_crontab/pollingPhoneCode?task_type=6' > /dev/null 2>&1
+
+# 针对客户项目数量限制，每分钟添加用户可用次数  1分钟/次
+* * * * * curl -m 30 'http://127.0.0.1:8089/api/crontab/updateProductLimit' > /dev/null 2>&1
+
+# 针对渠道项目数量限制，每分钟检查渠道项目是否超过限制，以及凌晨重置数据  1分钟/次
+* * * * * curl -m 30 'http://127.0.0.1:8089/api/crontab/checkChannelLimit' > /dev/null 2>&1
+
+# 删除日志文件，每天凌晨删除
+0 0 * * * curl -m 300 'http://127.0.0.1:9501/api/swoole_crontab/delLogFile' > /dev/null 2>&1
+
+# 渠道余额报表生成，每月1号0点运行一次(对于服务器时间来说是每个月最后一天下午16点执行)
+0 16 28-31 * * [ "$(date +\%m -d tomorrow)" != "$(date +\%m)" ] && curl -m 300 'http://127.0.0.1:9501/api/swoole_crontab/channelScoreReport' > /dev/null 2>&1
+
+# 统计每小时的订单数  1小时/次  05分的时候运行
+5 * * * * curl -m 300 'http://127.0.0.1:8089/api/crontab/orderStatHour' > /dev/null 2>&1
+
+# 将swoole table数据同步至redis  10分钟/次
+*/10 * * * * sleep 2;curl -m 30 'http://127.0.0.1:9502/api/task/task' > /dev/null 2>&1
+*/10 * * * * sleep 15;curl -m 30 'http://127.0.0.1:9503/api/task/task' > /dev/null 2>&1
+*/10 * * * * sleep 25;curl -m 30 'http://127.0.0.1:9504/api/task/task' > /dev/null 2>&1
+
+

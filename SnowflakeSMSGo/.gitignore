@@ -1,0 +1,6 @@
+sms-server.exe
+server.log
+log/
+public/storage/
+tmp/
+*.exe~

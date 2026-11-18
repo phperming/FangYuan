@@ -1,0 +1,47 @@
+server:
+  ports: [8818, 8858, 8868]        # 多端口监听，单进程内 goroutine 承载高并发
+  reuse_port: false                # 同端口再起多进程水平扩展时置 true
+  max_conns_per_port: 512000
+  read_timeout_ms: 5000
+  write_timeout_ms: 30000
+  idle_timeout_ms: 60000
+
+redis:
+  addrs: ["127.0.0.1:22379"]
+  password: "Asd@123456"
+  db: 0
+  pool_size: 200                   # go-redis 单实例连接池即够用，按 QPS*RTT 估算
+  min_idle_conns: 50
+  dial_timeout_ms: 500
+  read_timeout_ms: 1500
+
+mysql:
+  addr: "127.0.0.1:3306"
+  user: root
+  password: "root"
+  database: sms_api
+  max_open_conns: 100
+  max_idle_conns: 50
+  conn_max_lifetime_sec: 300
+
+upstream:
+  dial_timeout_ms: 3000            # TCP+DNS 拨号超时（DNS 有本地缓存兜底）
+  dns_cache_ttl_sec: 300           # 本地 DNS 缓存 TTL，防 resolver 风暴
+  max_conns_per_host: 1024
+  max_inflight_per_source: 2000    # 单资源方在途上限，保护上游与本机 fd
+
+stats:
+  flush_interval_sec: 60           # 请求统计批量刷 Redis 的周期
+  batch_size: 1000
+
+pool:
+  source_one_valid_sec: 300
+  source_two_valid_sec: 360
+
+auth:
+  fail_limit_per_min: 20           # 同一 IP/clientId 每分钟鉴权失败上限，防爆破 apiKey
+  fail_block_min: 10               # 超限熔断时长（分钟），攻击持续尝试自动续期
+
+log:
+  dir: "./log"
+  async_chan_size: 8192

@@ -1,0 +1,14 @@
+{
+  "name": "5SMS平台接口文档",
+  "version": "1.0.0",
+  "description": "API接口文档",
+  "title": "5SMS平台接口文档",
+  "url" : "http://127.0.0.1",
+  "sampleUrl": "http://127.0.0.1",
+  "output": "./public/apidoc",
+  "template": {
+    "withCompare": true,
+    "withGenerator": true,
+    "aloneDisplay": false
+  }
+}

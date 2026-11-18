@@ -1,0 +1,15 @@
+[Unit]
+Description=SnowflakeSMS Go Admin Server
+After=network.target mysql.service redis.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/wwwroot/FangYuan/GinAdmin
+ExecStart=/home/wwwroot/FangYuan/GinAdmin/sms-server -c /home/wwwroot/FangYuan/GinAdmin/config/config.yaml
+Restart=always
+RestartSec=5
+# 高并发取码需要大量 socket/文件描述符
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

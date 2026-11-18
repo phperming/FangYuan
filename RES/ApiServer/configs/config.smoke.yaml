@@ -1,0 +1,43 @@
+server:
+  ports: [18818]
+  reuse_port: false
+  max_conns_per_port: 512000
+  read_timeout_ms: 5000
+  write_timeout_ms: 30000
+  idle_timeout_ms: 60000
+
+redis:
+  addrs: ["127.0.0.1:6779"]
+  password: ""
+  db: 0
+  pool_size: 100
+  min_idle_conns: 20
+  dial_timeout_ms: 500
+  read_timeout_ms: 1500
+
+mysql:
+  addr: "127.0.0.1:18806"
+  user: dev_user
+  password: "PandaPay@2025"
+  database: sms_api
+  max_open_conns: 100
+  max_idle_conns: 50
+  conn_max_lifetime_sec: 300
+
+upstream:
+  dial_timeout_ms: 3000
+  dns_cache_ttl_sec: 300
+  max_conns_per_host: 1024
+  max_inflight_per_source: 2000
+
+stats:
+  flush_interval_sec: 60
+  batch_size: 1000
+
+pool:
+  source_one_valid_sec: 300
+  source_two_valid_sec: 360
+
+log:
+  dir: "./log"
+  async_chan_size: 8192

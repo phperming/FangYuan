@@ -1,0 +1,1 @@
+[2026-11-02 15:54:35] order tx error: uid=10013 product=5 channel=51 err=Error 1146 (42S02): Table 'sms_api.order_202611' doesn't exist
