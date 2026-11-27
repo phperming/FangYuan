@@ -50,6 +50,14 @@ func ChannelProductLimitKey(ch, pid int, date string) string {
 }
 func UserLimitNumKey(uid int64) string { return fmt.Sprintf("sms:user_limit_num:%d", uid) }
 
+// DebugRespHeadersKey 响应头抓取窗口开关：键存在即开启（建议 EX 300，5 分钟自动过期），
+// 开启期间命中 429/503/520 的资源方请求会把完整响应头写入 app_resp_headers.log
+func DebugRespHeadersKey() string { return "sms:debug_resp_headers" }
+
+// DebugReqHeadersKey 请求头抓取窗口开关：规则同响应头（EX 300，5 分钟自动过期），
+// 开启期间命中 429/503/520 的资源方请求会把请求头写入 app_req_headers.log（鉴权类头的值脱敏）
+func DebugReqHeadersKey() string { return "sms:debug_req_headers" }
+
 // Redis 封装
 type Redis struct {
 	rdb redis.UniversalClient

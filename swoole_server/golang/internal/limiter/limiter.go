@@ -1,16 +1,17 @@
 package limiter
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
-// PerUser 每用户每秒限流器（进程内，替代 PHP 用 Redis 实现的 sms:new_before_limit_num）
-// 思路：key=uid+秒级时间窗，窗口内原子计数，超阈值拒绝。零网络IO，适合10万QPS热路径
-type PerUser struct {
+// PerSec 秒级固定窗口限流器（通用 key 版）：key+当前秒窗口内原子计数，超阈值拒绝。
+// 零网络IO，进程内，适合接入层热路径（如单IP限流）；PerUser 基于它实现。
+type PerSec struct {
 	mu      sync.Mutex
-	buckets map[uint64]*bucket
+	buckets map[string]*bucket
 	limit   int
 }
 
@@ -19,16 +20,15 @@ type bucket struct {
 	count atomic.Int32
 }
 
-func NewPerUser(limitPerSec int) *PerUser {
-	p := &PerUser{buckets: make(map[uint64]*bucket, 4096), limit: limitPerSec}
+func NewPerSec(limitPerSec int) *PerSec {
+	p := &PerSec{buckets: make(map[string]*bucket, 4096), limit: limitPerSec}
 	go p.gc()
 	return p
 }
 
-// Allow uid 在窗口内未超 limit 返回 true
-func (p *PerUser) Allow(uid uint64) bool {
+// Allow key 在窗口内未超 limit 返回 true
+func (p *PerSec) Allow(key string) bool {
 	now := time.Now().Unix()
-	key := uid
 	p.mu.Lock()
 	b, ok := p.buckets[key]
 	if !ok {
@@ -49,7 +49,7 @@ func (p *PerUser) Allow(uid uint64) bool {
 	return b.count.Add(1) <= int32(p.limit)
 }
 
-func (p *PerUser) gc() {
+func (p *PerSec) gc() {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	for range t.C {
@@ -63,6 +63,14 @@ func (p *PerUser) gc() {
 		p.mu.Unlock()
 	}
 }
+
+// PerUser 每用户每秒限流器（基于 PerSec，替代 PHP 用 Redis 实现的 sms:new_before_limit_num）
+type PerUser struct{ ps *PerSec }
+
+func NewPerUser(limitPerSec int) *PerUser { return &PerUser{ps: NewPerSec(limitPerSec)} }
+
+// Allow uid 在窗口内未超 limit 返回 true
+func (p *PerUser) Allow(uid uint64) bool { return p.ps.Allow(strconv.FormatUint(uid, 10)) }
 
 // AuthFail 鉴权失败熔断：同一 key（IP/clientId）在分钟窗口内失败次数超限后进入熔断，
 // 熔断期间拒绝鉴权；攻击持续尝试会自动续期，停止攻击超过 blockFor 后自动恢复。

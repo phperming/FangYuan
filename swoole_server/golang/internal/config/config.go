@@ -22,9 +22,12 @@ type Config struct {
 // ServerConfig 多端口监听；单进程即可承载高并发，多端口用于 LB/兼容性，
 // 同端口多进程用 ReusePort=true 水平扩展（等价于原来多 httpServer 的效果，但更强）
 type ServerConfig struct {
-	Ports           []int `yaml:"ports"`
+	Ports []int `yaml:"ports"`
 	ReusePort       bool  `yaml:"reuse_port"`
 	MaxConnsPerPort int   `yaml:"max_conns_per_port"`
+	MaxConnsPerIP   int   `yaml:"max_conns_per_ip"` // 单IP并发连接上限，0=不限，fasthttp 对超限IP直接回 429
+	PerIPQPS        int   `yaml:"per_ip_qps"`       // 单IP每秒请求上限，0=不限，本地秒级窗口零网络IO
+	TrustProxy      bool  `yaml:"trust_proxy"`      // 前面挂可信 LB/Nginx 时置 true：从 X-Forwarded-For 第一个 IP 识别客户端
 	ReadTimeout     int   `yaml:"read_timeout_ms"`
 	WriteTimeout    int   `yaml:"write_timeout_ms"`
 	IdleTimeout     int   `yaml:"idle_timeout_ms"`

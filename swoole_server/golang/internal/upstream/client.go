@@ -37,6 +37,16 @@ type Client struct {
 	ErrorLog func(format string, a ...any)
 	// RespLog 渠道开启"资源方返回日志"时，把接口返回写入日志（由 main 注入；nil 时静默跳过）
 	RespLog func(sourceType int, msg string)
+	// HeaderLog 响应头专项日志：命中疑似限流状态码且抓取窗口开启时，把完整响应头写入单独文件（由 main 注入）
+	HeaderLog func(sourceType int, msg string)
+	// HeadersDebugOn 响应头抓取窗口开关（由 main 注入：redis 键 sms:debug_resp_headers 存在即开启，
+	// 键带 5 分钟 TTL 自动过期；nil 时视为关闭）
+	HeadersDebugOn func() bool
+	// ReqHeaderLog 请求头专项日志：规则同响应头（疑似限流状态码 + 抓取窗口），写另一个单独文件；
+	// 鉴权类头的值脱敏为 ***（由 main 注入）
+	ReqHeaderLog func(sourceType int, msg string)
+	// ReqHeadersDebugOn 请求头抓取窗口开关（redis 键 sms:debug_req_headers，规则同 HeadersDebugOn）
+	ReqHeadersDebugOn func() bool
 
 	breakersMu  sync.Mutex
 	breakers    map[int]*breaker
@@ -181,6 +191,95 @@ func (c *Client) logErr(sourceType int, method, reqURL string, start time.Time, 
 		sourceType, method, target, time.Since(start).Milliseconds(), err)
 }
 
+// suspiciousStatus 疑似高并发限流/网关异常的状态码，命中才抓完整响应头
+func suspiciousStatus(code int) bool {
+	switch code {
+	case 429, 503, 520: // Too Many Requests / Service Unavailable / Cloudflare 未知错误
+		return true
+	}
+	return false
+}
+
+// logHeaders 命中疑似限流状态码（429/503/520）且抓取窗口开启时，把完整响应头写入专项日志（单独文件）。
+// 状态码判断收敛在本函数，调用方在任意非 200 分支直接调用即可。
+// URL 只记 scheme://host/path（不带 query，避免泄漏 token/签名）；响应头完整记录，总长兜底 4096 字符。
+func (c *Client) logHeaders(sourceType int, method, reqURL string, start time.Time, status int, h *fasthttp.ResponseHeader) {
+	if c.HeaderLog == nil || c.HeadersDebugOn == nil || !suspiciousStatus(status) || !c.HeadersDebugOn() {
+		return
+	}
+	target := reqURL
+	if u, uerr := url.Parse(reqURL); uerr == nil {
+		target = u.Scheme + "://" + u.Host + u.Path
+	}
+	c.HeaderLog(sourceType, fmt.Sprintf("method=%s url=%s cost=%dms status=%d resp_headers=%s",
+		method, target, time.Since(start).Milliseconds(), status, flattenRespHeaders(h)))
+}
+
+// flattenRespHeaders 响应头压成单行 k: v; k: v 写入专项日志
+func flattenRespHeaders(h *fasthttp.ResponseHeader) string {
+	var b strings.Builder
+	h.VisitAll(func(k, v []byte) {
+		if b.Len() > 0 {
+			b.WriteString("; ")
+		}
+		b.Write(k)
+		b.WriteString(": ")
+		b.Write(v)
+	})
+	s := []rune(b.String())
+	if len(s) > 4096 {
+		return string(s[:4096]) + "...(truncated)"
+	}
+	return string(s)
+}
+
+// sensitiveReqHeader 判断请求头是否鉴权敏感（命中只记头名、值脱敏为 ***，防止凭证落日志）
+func sensitiveReqHeader(name string) bool {
+	n := strings.ToLower(name)
+	for _, kw := range []string{"auth", "key", "token", "sign", "secret", "pass", "cookie"} {
+		if strings.Contains(n, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// logReqHeaders 命中疑似限流状态码且请求头抓取窗口开启时，把请求头写入专项日志（单独文件）。
+// 与 logHeaders 规则一致，仅多一步鉴权头脱敏；req.Header 在 DoTimeout 后仍保留实际发送的头（含 fasthttp 默认 UA），可直接读取。
+func (c *Client) logReqHeaders(sourceType int, method, reqURL string, start time.Time, status int, h *fasthttp.RequestHeader) {
+	if c.ReqHeaderLog == nil || c.ReqHeadersDebugOn == nil || !suspiciousStatus(status) || !c.ReqHeadersDebugOn() {
+		return
+	}
+	target := reqURL
+	if u, uerr := url.Parse(reqURL); uerr == nil {
+		target = u.Scheme + "://" + u.Host + u.Path
+	}
+	c.ReqHeaderLog(sourceType, fmt.Sprintf("method=%s url=%s cost=%dms status=%d req_headers=%s",
+		method, target, time.Since(start).Milliseconds(), status, flattenReqHeaders(h)))
+}
+
+// flattenReqHeaders 请求头压成单行；鉴权敏感头的值替换为 ***
+func flattenReqHeaders(h *fasthttp.RequestHeader) string {
+	var b strings.Builder
+	h.VisitAll(func(k, v []byte) {
+		if b.Len() > 0 {
+			b.WriteString("; ")
+		}
+		b.Write(k)
+		b.WriteString(": ")
+		if sensitiveReqHeader(string(k)) {
+			b.WriteString("***")
+		} else {
+			b.Write(v)
+		}
+	})
+	s := []rune(b.String())
+	if len(s) > 4096 {
+		return string(s[:4096]) + "...(truncated)"
+	}
+	return string(s)
+}
+
 // logResp 渠道开启记录时（Channel.FetchLog），把资源方接口原始返回写入日志。
 // URL 只记 scheme://host/path（不带 query，避免泄漏 token/签名）；响应截断到 2000 字符。
 func (c *Client) logResp(sourceType int, method, reqURL string, ch Channel, status int, body []byte) {
@@ -276,6 +375,8 @@ func (c *Client) do(ctx context.Context, sourceType int, method, reqURL string, 
 	if resp.StatusCode() != fasthttp.StatusOK {
 		br.onFailure()
 		c.logResp(sourceType, method, reqURL, ch, resp.StatusCode(), resp.Body())
+		c.logHeaders(sourceType, method, reqURL, start, resp.StatusCode(), &resp.Header)
+		c.logReqHeaders(sourceType, method, reqURL, start, resp.StatusCode(), &req.Header)
 		err := fmt.Errorf("upstream http status %d", resp.StatusCode())
 		c.logErr(sourceType, method, reqURL, start, err)
 		return nil, err

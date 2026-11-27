@@ -2,6 +2,9 @@ server:
   ports: [8818, 8858, 8868]        # 多端口监听，单进程内 goroutine 承载高并发
   reuse_port: false                # 同端口再起多进程水平扩展时置 true
   max_conns_per_port: 512000
+  max_conns_per_ip: 0                # 单IP并发连接上限，0=不限；置>0 后 fasthttp 对超限IP直接回429（keep-alive长连接多时可配 1000+）
+  per_ip_qps: 0                      # 单IP每秒请求上限，0=不限；本地秒级窗口零网络IO，防单IP刷接口（参考值 200~1000，按正常客户峰值调）
+  trust_proxy: false                 # 前面挂可信 LB/Nginx 时置 true：从 X-Forwarded-For 第一个IP识别客户端；直连模式勿开（XFF可伪造绕过限流）
   read_timeout_ms: 5000
   write_timeout_ms: 30000
   idle_timeout_ms: 60000

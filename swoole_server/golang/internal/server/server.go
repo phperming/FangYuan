@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -34,6 +35,7 @@ type Server struct {
 	counter  *stats.Counter
 	rdb      *store.Redis
 	authFail *limiter.AuthFail
+	perIP    *limiter.PerSec // 单IP每秒限流，nil=不限（cfg.Server.PerIPQPS<=0）
 
 	servers []*fasthttp.Server
 	ln      []net.Listener
@@ -43,7 +45,7 @@ type Server struct {
 }
 
 func New(cfg *config.Config, log *logger.Logger, svc *service.Service, counter *stats.Counter, rdb *store.Redis) *Server {
-	return &Server{
+	s := &Server{
 		cfg:      cfg,
 		log:      log,
 		svc:      svc,
@@ -51,6 +53,10 @@ func New(cfg *config.Config, log *logger.Logger, svc *service.Service, counter *
 		rdb:      rdb,
 		authFail: limiter.NewAuthFail(cfg.Auth.FailLimitPerMin, cfg.AuthBlockFor()),
 	}
+	if cfg.Server.PerIPQPS > 0 {
+		s.perIP = limiter.NewPerSec(cfg.Server.PerIPQPS)
+	}
+	return s
 }
 
 // ListenAndServe 在所有配置端口监听；ReusePort=true 时每端口可起多进程水平扩展
@@ -78,7 +84,7 @@ func (s *Server) ListenAndServe() error {
 			ReadTimeout:                   time.Duration(s.cfg.Server.ReadTimeout) * time.Millisecond,
 			WriteTimeout:                  time.Duration(s.cfg.Server.WriteTimeout) * time.Millisecond,
 			IdleTimeout:                   time.Duration(s.cfg.Server.IdleTimeout) * time.Millisecond,
-			MaxConnsPerIP:                 0,
+			MaxConnsPerIP:                 s.cfg.Server.MaxConnsPerIP,
 			MaxRequestsPerConn:            0,
 			DisableHeaderNamesNormalizing: true,
 			NoDefaultServerHeader:         true,
@@ -126,6 +132,17 @@ func (s *Server) wrapRecover(h fasthttp.RequestHandler) fasthttp.RequestHandler 
 
 // handler 路由 + 鉴权 + 分发
 func (s *Server) handler(ctx *fasthttp.RequestCtx) {
+	// 单IP限流（QPS 维度；连接维度由 MaxConnsPerIP 兜底）：超阈值拒绝，防单IP刷接口。
+	// 放在最前面，/task/sync 等未鉴权端点也被覆盖
+	if s.perIP != nil {
+		ip := s.clientIP(ctx)
+		if !s.perIP.Allow(ip) {
+			s.log.Infof("ip_rate_limit ip=%s uri=%s", ip, ctx.URI())
+			ctx.SetContentType("application/json; charset=utf-8")
+			ctx.SetBody(errno.JSON(429, "请求过于频繁", nil))
+			return
+		}
+	}
 	path := string(ctx.Path())
 	if path == "/favicon.ico" {
 		ctx.SetStatusCode(fasthttp.StatusNoContent)
@@ -217,6 +234,23 @@ func (s *Server) handler(ctx *fasthttp.RequestCtx) {
 	ctx.SetContentType("application/json; charset=utf-8")
 	ctx.SetBody(body)
 	s.reqs.Add(1)
+}
+
+// clientIP 取客户端 IP：trust_proxy=true（前面挂可信 LB/Nginx）时取 X-Forwarded-For 第一个 IP，
+// 否则用连接对端 IP。XFF 只有可信代理会覆盖时才可信，直连模式信任它会被伪造绕过限流。
+func (s *Server) clientIP(ctx *fasthttp.RequestCtx) string {
+	if s.cfg.Server.TrustProxy {
+		if xff := ctx.Request.Header.Peek("X-Forwarded-For"); len(xff) > 0 {
+			ip := xff
+			if i := bytes.IndexByte(ip, ','); i >= 0 {
+				ip = ip[:i]
+			}
+			if ip = bytes.TrimSpace(ip); len(ip) > 0 {
+				return string(ip)
+			}
+		}
+	}
+	return ctx.RemoteIP().String()
 }
 
 // auth 用户鉴权（对齐 PHP OpenApiBase::userAuth），返回 uid、错误码（0通过）、用户信息

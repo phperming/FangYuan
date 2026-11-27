@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -74,6 +75,17 @@ func main() {
 	upcli.RespLog = func(sourceType int, msg string) {
 		log.Info(fmt.Sprintf("api_%d", sourceType), msg) // 资源方返回日志写 app_api_<资源方>.log（按天目录）
 	}
+	// 响应头专项日志：命中 429/503/520 等疑似限流状态码且抓取窗口开启时，完整响应头写 app_resp_headers.log
+	upcli.HeaderLog = func(sourceType int, msg string) {
+		log.Info("resp_headers", fmt.Sprintf("source_type=%d %s", sourceType, msg))
+	}
+	// 请求头专项日志：规则同上，写 app_req_headers.log（鉴权类头的值脱敏为 ***）
+	upcli.ReqHeaderLog = func(sourceType int, msg string) {
+		log.Info("req_headers", fmt.Sprintf("source_type=%d %s", sourceType, msg))
+	}
+	// 抓取窗口开关：redis 键存在即开启（运维 SET <key> 1 EX 300，5 分钟自动过期），进程内缓存 2 秒
+	upcli.HeadersDebugOn = redisSwitchChecker(rdb, store.DebugRespHeadersKey(), 2*time.Second)
+	upcli.ReqHeadersDebugOn = redisSwitchChecker(rdb, store.DebugReqHeadersKey(), 2*time.Second)
 	providers := upstream.BuiltinProviders(upcli)
 	if *mock {
 		if *mockDelay > 0 {
@@ -111,4 +123,23 @@ func main() {
 	log.Info("main", "shutting down...")
 	srv.FlushStatsNow()
 	srv.Shutdown()
+}
+
+// redisSwitchChecker 返回"redis 键存在即 true"的开关检查函数，结果缓存 cacheTTL：
+// 高频错误请求期间不会每次都打 redis
+func redisSwitchChecker(rdb *store.Redis, key string, cacheTTL time.Duration) func() bool {
+	var mu sync.Mutex
+	var on bool
+	var checkedAt time.Time
+	return func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if time.Since(checkedAt) < cacheTTL {
+			return on
+		}
+		checkedAt = time.Now()
+		n, err := rdb.Client().Exists(context.Background(), key).Result()
+		on = err == nil && n > 0
+		return on
+	}
 }

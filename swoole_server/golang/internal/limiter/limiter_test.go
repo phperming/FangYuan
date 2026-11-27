@@ -41,3 +41,31 @@ func TestAuthFailBlockAndReset(t *testing.T) {
 		t.Fatalf("empty key should never block")
 	}
 }
+
+func TestPerSecAllow(t *testing.T) {
+	p := NewPerSec(3)
+	// 窗口内：前 3 次放行，第 4 次拒绝
+	for i := 0; i < 3; i++ {
+		if !p.Allow("1.2.3.4") {
+			t.Fatalf("request %d should pass", i+1)
+		}
+	}
+	if p.Allow("1.2.3.4") {
+		t.Fatalf("4th request in same window should be rejected")
+	}
+	// 其他 key 独立计数
+	if !p.Allow("5.6.7.8") {
+		t.Fatalf("other key should not be affected")
+	}
+	// PerUser 包装层：uid 维度同样生效
+	u := NewPerUser(2)
+	if !u.Allow(1001) || !u.Allow(1001) {
+		t.Fatalf("per-user first 2 requests should pass")
+	}
+	if u.Allow(1001) {
+		t.Fatalf("per-user 3rd request should be rejected")
+	}
+	if !u.Allow(1002) {
+		t.Fatalf("other uid should not be affected")
+	}
+}

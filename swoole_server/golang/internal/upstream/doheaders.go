@@ -88,6 +88,8 @@ func (c *Client) doWithHeaders(ctx context.Context, sourceType int, method, reqU
 	if resp.StatusCode() != fasthttp.StatusOK {
 		br.onFailure()
 		c.logResp(sourceType, method, reqURL, ch, resp.StatusCode(), resp.Body())
+		c.logHeaders(sourceType, method, reqURL, start, resp.StatusCode(), &resp.Header)
+		c.logReqHeaders(sourceType, method, reqURL, start, resp.StatusCode(), &req.Header)
 		err := fmt.Errorf("upstream http status %d", resp.StatusCode())
 		c.logErr(sourceType, method, reqURL, start, err)
 		return nil, err

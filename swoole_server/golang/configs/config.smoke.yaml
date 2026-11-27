@@ -2,6 +2,9 @@ server:
   ports: [18818]
   reuse_port: false
   max_conns_per_port: 512000
+  max_conns_per_ip: 0      # 单IP并发连接上限，0=不限，超限 fasthttp 回 429
+  per_ip_qps: 0            # 单IP每秒请求上限，0=不限；本地秒级窗口，防单IP刷接口
+  trust_proxy: false       # 前面挂可信 LB/Nginx 时置 true，从 X-Forwarded-For 取客户端IP
   read_timeout_ms: 5000
   write_timeout_ms: 30000
   idle_timeout_ms: 60000
