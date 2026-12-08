@@ -53,6 +53,9 @@ type Client struct {
 	semMu       sync.Mutex
 	sems        map[int]chan struct{}
 	maxInflight int
+
+	bindMu    sync.Mutex
+	bindPools map[string]*bindPool // 按 curl_ip 原文缓存的出口绑定池（轮询序列入池共享）
 }
 
 func NewClient(dnsTTL, dialTimeout time.Duration, maxConns, maxInflight int) *Client {
@@ -68,6 +71,7 @@ func NewClient(dnsTTL, dialTimeout time.Duration, maxConns, maxInflight int) *Cl
 		breakers:    make(map[int]*breaker),
 		sems:        make(map[int]chan struct{}),
 		maxInflight: maxInflight,
+		bindPools:   make(map[string]*bindPool),
 	}
 	if c.MaxConns <= 0 {
 		c.MaxConns = 1024
@@ -124,7 +128,8 @@ func (c *Client) acquire(sourceType int) (func(), error) {
 	}
 }
 
-// hostClient 获取或创建目标主机的连接池客户端
+// hostClient 获取或创建目标主机的连接池客户端。
+// key 含出口绑定IP（空为默认网卡），不同绑定IP各自池化、互不影响。
 func (c *Client) hostClient(scheme, hostport, bindIP string) *fasthttp.HostClient {
 	key := scheme + "|" + hostport + "|" + bindIP
 	c.mu.Lock()
@@ -341,7 +346,15 @@ func (c *Client) do(ctx context.Context, sourceType int, method, reqURL string, 
 		}
 	}
 
-	hc := c.hostClient(scheme, hostport, ch.CurlIP)
+	// 试点资源方配置了 curl_ip（出口绑定池）时，轮询选出一个本机网卡IP作为源地址；
+	// 其余情况 bindIP 保持 ch.CurlIP 原值（单 IP 绑定或空=默认网卡）
+	bindIP := ch.CurlIP
+	if ip, err := c.pickBind(sourceType, ch.CurlIP); err != nil {
+		return nil, err
+	} else if ip != "" {
+		bindIP = ip
+	}
+	hc := c.hostClient(scheme, hostport, bindIP)
 
 	req := fasthttp.AcquireRequest()
 	resp := fasthttp.AcquireResponse()

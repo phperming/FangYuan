@@ -40,9 +40,9 @@ type source4CodeBody struct {
 	SecretKey string          `json:"secretKey"`
 }
 
-// source4ReleaseBody 释放接口报文：PHP 里 taskIds 直接传任务ID字符串（与取码接口的数组结构不同）
+// source4ReleaseBody 释放接口报文：taskId 直接传任务ID字符串（与取码接口的数组结构不同）
 type source4ReleaseBody struct {
-	TaskIds   string `json:"taskIds"`
+	TaskId    string `json:"taskId"`
 	AppKey    string `json:"appKey"`
 	SecretKey string `json:"secretKey"`
 }
@@ -113,9 +113,9 @@ func (s *Source4) GetCode(ctx context.Context, taskID, phone string, p OrderPara
 }
 
 func (s *Source4) Release(ctx context.Context, taskID, phone string, p OrderParam, ch Channel) error {
-	// PHP：POST /api/feedback，taskIds 传任务ID字符串，status==0 为成功
+	// POST /api/release，taskId 传任务ID字符串，status==0 为成功
 	req := source4ReleaseBody{
-		TaskIds:   taskID,
+		TaskId:    taskID,
 		AppKey:    ch.Channel,
 		SecretKey: ch.SecretKey,
 	}
@@ -123,7 +123,7 @@ func (s *Source4) Release(ctx context.Context, taskID, phone string, p OrderPara
 	if err != nil {
 		return err
 	}
-	body, err := s.client.DoPostJSON(ctx, 4, source4BaseURL+"/api/feedback", raw, ch, 30*time.Second)
+	body, err := s.client.DoPostJSON(ctx, 4, source4BaseURL+"/api/release", raw, ch, 30*time.Second)
 	if err != nil {
 		return err
 	}

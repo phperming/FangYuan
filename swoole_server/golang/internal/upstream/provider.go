@@ -16,7 +16,7 @@ var (
 type Channel struct {
 	Channel   string // 渠道账号（部分资源方作为 userid/name/id 参与请求或验签）
 	SecretKey string // 秘钥/token/ApiKey
-	CurlIP    string // 出口IP，绑定本地网卡地址发起请求
+	CurlIP    string // 出口IP：试点资源方(18)作为出口绑定池（逗号分隔的本机网卡IP，按请求轮询绑定源地址）；其余资源方绑定单个本地网卡地址发起请求（对齐 PHP bind_address）
 	// FetchLog 渠道开启"资源方返回日志"时（is_fetch_log=1），把接口返回写入日志
 	FetchLog bool
 	// TaskID 订单ID，仅用于日志关联排查，不参与请求

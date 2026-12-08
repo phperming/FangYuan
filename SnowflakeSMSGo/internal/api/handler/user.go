@@ -298,9 +298,23 @@ func UserAdd(c *gin.Context) {
 			return res.Error
 		}
 		// tid -> id = tid + 10000
+		// LAST_INSERT_ID() 精确取本次插入行的 tid，避免按 username 查询在异常数据下取错行
 		var tid int
-		tx.Table("user").Select("tid").Where("username = ?", username).Scan(&tid)
+		if err := tx.Raw("SELECT LAST_INSERT_ID()").Scan(&tid).Error; err != nil {
+			return err
+		}
+		if tid == 0 {
+			return errors.New("get insert tid failed")
+		}
 		newID := tid + 10000
+		// id 冲突保护：newID 已被占用时报错回滚，防止覆盖已有用户 id 并重置其 api_token
+		var idCnt int64
+		if err := tx.Table("user").Where("id = ?", newID).Count(&idCnt).Error; err != nil {
+			return err
+		}
+		if idCnt > 0 {
+			return fmt.Errorf("user id %d already exists", newID)
+		}
 		if err := tx.Table("user").Where("tid = ?", tid).Update("id", newID).Error; err != nil {
 			return err
 		}
@@ -663,11 +677,20 @@ func SetExchangeRate(c *gin.Context) {
 // GenerateSecret 生成/重置 API 秘钥
 func GenerateSecret(c *gin.Context) {
 	userID := postInt(c, "user_id", 0)
+	operatorID := currentUserID(c)
 	if userID == 0 {
-		userID = currentUserID(c)
+		userID = operatorID
+	}
+	if !hlpCanManageUser(c, userID) {
+		core.Logf("api", "generateSecret 越权拦截, 操作人: %s(%d), 目标用户: %d, IP: %s",
+			hlpUsername(operatorID), operatorID, userID, c.ClientIP())
+		core.ReturnJson(c, -1, "no permission", nil)
+		return
 	}
 	token := hlpUpdateUserSecret(database.DB(), userID)
 	hlpSyncUser(userID)
+	core.Logf("api", "generateSecret 重置秘钥成功, 操作人: %s(%d), 目标用户: %s(%d), IP: %s",
+		hlpUsername(operatorID), operatorID, hlpUsername(userID), userID, c.ClientIP())
 	core.ReturnJson(c, 0, "success", map[string]interface{}{"api_token": token})
 }
 
@@ -1284,6 +1307,34 @@ func hlpGetUserBrief(userID int) map[string]interface{} {
 		"is_admin":      row.RoleIsAdmin,
 		"role_is_admin": row.RoleIsAdmin,
 	}
+}
+
+// hlpUsername 按用户ID取用户名（仅用于日志展示）
+func hlpUsername(userID int) string {
+	var name string
+	database.DB().Table("user").Select("username").Where("id = ?", userID).Scan(&name)
+	return name
+}
+
+// hlpCanManageUser 校验当前登录用户是否有权操作目标用户
+// 与 UserList 可见范围一致：管理员（角色 is_admin=1）可操作所有用户；
+// 非管理员只能操作自己或名下用户（p_uid / top_uid 为自己）
+func hlpCanManageUser(c *gin.Context, targetID int) bool {
+	uid := currentUserID(c)
+	if uid == 0 || targetID == 0 {
+		return false
+	}
+	if targetID == uid {
+		return true
+	}
+	if toInt(hlpGetUserBrief(uid)["is_admin"]) == 1 {
+		return true
+	}
+	var cnt int64
+	database.DB().Table("user").
+		Where("id = ? AND status IN (1,2) AND (p_uid = ? OR top_uid = ?)", targetID, uid, uid).
+		Count(&cnt)
+	return cnt > 0
 }
 
 // hlpPasswordCheck 密码校验（字母+数字，8-20位，对齐 PHP passwordCheck）

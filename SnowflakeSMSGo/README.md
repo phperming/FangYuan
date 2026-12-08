@@ -9,7 +9,9 @@
 - **DNS 缓存**：自定义 `DialContext`，域名解析结果缓存 300 秒（可配），命中缓存直接拨号，彻底消除重复 DNS 查询；解析失败时兜底复用旧缓存，避免 DNS 单点抖动直接打挂请求。
 - **连接池复用**：单主机最多 128 个空闲连接（可配），长连接复用，免重复 TCP/TLS 握手。
 - **分层超时**：拨号 3s / TLS 3s / 总超时 8s，与原版 cURL 对齐。
-- 支持渠道级出口 IP 绑定（`curl_ip`，按 IP 缓存独立客户端）。
+- 支持渠道级出口 IP 绑定（`curl_ip`，按 IP 缓存独立客户端）；试点资源方18把 curl_ip 当
+  **出口绑定池**用（逗号分隔的本机网卡IP，逐连接轮询绑定源地址，本机多网卡出口、非远程代理），
+  见 `internal/provider/egress.go`。
 
 ### 2. 协程化验证码轮询（`internal/service/poller`）—— 替代 Swoole 协程 + crontab
 - **生产者-消费者管道模型**（对齐原 PHP `Coroutine\Channel` 设计）：

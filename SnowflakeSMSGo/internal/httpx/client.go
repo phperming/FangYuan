@@ -134,10 +134,12 @@ func (c *dnsCache) dialContext(ctx context.Context, network, addr string) (net.C
 
 // Client 包装 http.Client
 type Client struct {
-	hc      *http.Client
-	dns     *dnsCache
-	localIP atomic.Value // string，绑定的出口网卡 IP，空表示不绑定
-	name    string
+	hc       *http.Client
+	dns      *dnsCache
+	localIP  atomic.Value // string，绑定的出口网卡 IP，空表示不绑定
+	bindIPs  []net.IP     // 出口绑定池（LocalIPs 的解析结果），新建连接时轮询绑定源地址
+	bindNext atomic.Uint64
+	name     string
 }
 
 // Options 客户端构造参数
@@ -151,7 +153,10 @@ type Options struct {
 	IdleConnTimeout     time.Duration
 	DNSCacheTTL         time.Duration
 	DNSResolveTimeout   time.Duration
-	LocalIP             string // 出口 IP（对应渠道 curl_ip 配置）
+	LocalIP             string // 出口 IP（对应渠道 curl_ip 配置），绑定本地网卡地址发起请求
+	// LocalIPs 出口绑定池：逗号分隔 curl_ip（本机多网卡IP）的解析结果，
+	// 每次新建连接轮询绑定其中一个作为源地址；优先于 LocalIP
+	LocalIPs []string
 }
 
 var (
@@ -182,11 +187,7 @@ func Default() *Client {
 func New(opt Options) *Client {
 	dns := newDNSCache(opt.DNSCacheTTL, opt.DNSResolveTimeout)
 
-	dialer := &net.Dialer{
-		Timeout:   opt.DialTimeout,
-		KeepAlive: 30 * time.Second,
-	}
-	_ = dialer
+	c := &Client{dns: dns}
 
 	tr := &http.Transport{
 		// DNS 缓存 + 拨号
@@ -195,8 +196,8 @@ func New(opt Options) *Client {
 			if err != nil {
 				return nil, err
 			}
-			// 绑定出口 IP（网卡本地地址）
-			if lip := localIPFrom(opt.LocalIP); lip != nil {
+			// 绑定出口 IP（本机网卡地址）：LocalIPs 池逐连接轮询 > LocalIP 单值
+			if lip := c.bindIP(); lip != nil {
 				la := &net.TCPAddr{IP: lip}
 				if ip := net.ParseIP(host); ip != nil {
 					ra := &net.TCPAddr{IP: ip, Port: mustAtoi(port)}
@@ -231,14 +232,33 @@ func New(opt Options) *Client {
 		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true}, // 对齐原 PHP 不校验证书
 	}
 
-	c := &Client{
-		hc:  &http.Client{Transport: tr, Timeout: opt.Timeout, CheckRedirect: redirectPolicy},
-		dns: dns,
-	}
-	if opt.LocalIP != "" {
+	c.hc = &http.Client{Transport: tr, Timeout: opt.Timeout, CheckRedirect: redirectPolicy}
+	if len(opt.LocalIPs) > 0 {
+		ips := make([]net.IP, 0, len(opt.LocalIPs))
+		for _, s := range opt.LocalIPs {
+			if ip := net.ParseIP(s); ip != nil {
+				ips = append(ips, ip)
+			}
+		}
+		if len(ips) > 0 {
+			c.bindIPs = ips
+		}
+	} else if opt.LocalIP != "" {
 		c.localIP.Store(opt.LocalIP)
 	}
 	return c
+}
+
+// bindIP 返回本次连接应绑定的本机网卡IP：LocalIPs 池轮询，其次 LocalIP 单值，nil 表示默认网卡
+func (c *Client) bindIP() net.IP {
+	if len(c.bindIPs) > 0 {
+		i := c.bindNext.Add(1)
+		return c.bindIPs[(i-1)%uint64(len(c.bindIPs))]
+	}
+	if v := c.localIP.Load(); v != nil {
+		return localIPFrom(v.(string))
+	}
+	return nil
 }
 
 func redirectPolicy(req *http.Request, via []*http.Request) error {

@@ -51,7 +51,15 @@ func (c *Client) doWithHeaders(ctx context.Context, sourceType int, method, reqU
 		}
 	}
 
-	hc := c.hostClient(scheme, hostport, ch.CurlIP)
+	// 试点资源方配置了 curl_ip（出口绑定池）时，轮询选出一个本机网卡IP作为源地址；
+	// 其余情况 bindIP 保持 ch.CurlIP 原值（单 IP 绑定或空=默认网卡）
+	bindIP := ch.CurlIP
+	if ip, err := c.pickBind(sourceType, ch.CurlIP); err != nil {
+		return nil, err
+	} else if ip != "" {
+		bindIP = ip
+	}
+	hc := c.hostClient(scheme, hostport, bindIP)
 
 	req := fasthttp.AcquireRequest()
 	resp := fasthttp.AcquireResponse()

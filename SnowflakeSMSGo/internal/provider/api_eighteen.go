@@ -4,12 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-
-	"snowflake-sms/internal/httpx"
 )
 
 // ApiEighteen 资源方十八，对应 PHP ApiEighteen.php
-// 特殊点：GET 请求带 JSON Content-Type，密钥经 sha256 后放请求头 X-API-Key
+// 特殊点：GET 请求带 JSON Content-Type，密钥经 sha256 后放请求头 X-API-Key；
+// 渠道配置 curl_ip（出口绑定池，逗号分隔的本机网卡IP）时，请求轮询绑定池中IP作为源地址（见 egress.go）
 type ApiEighteen struct{}
 
 const apiEighteenBaseURL = "https://ccapi.alkuzoioajfas.com"
@@ -26,7 +25,11 @@ func (ApiEighteen) headers(ch Channel) map[string]string {
 func (a ApiEighteen) GetPhone(param map[string]interface{}, ch Channel) (map[string]interface{}, error) {
 	u := fmt.Sprintf("%s/api/number?id=%s&service=%s&country=%s",
 		apiEighteenBaseURL, ch.Channel, strVal(param["service"]), strVal(param["country"]))
-	return decodeMap(httpx.Default().Get(u, a.headers(ch)))
+	cli, err := clientForSource(18, ch)
+	if err != nil {
+		return nil, err
+	}
+	return decodeMap(cli.Get(u, a.headers(ch)))
 }
 
 // GetCodeRaw 验证码获取请求，返回原始响应体、实际请求 URL 和错误。
@@ -35,7 +38,11 @@ func (a ApiEighteen) GetPhone(param map[string]interface{}, ch Channel) (map[str
 func (a ApiEighteen) GetCodeRaw(param map[string]interface{}, ch Channel) ([]byte, string, error) {
 	u := fmt.Sprintf("%s/api/sms?id=%s&order_id=%s",
 		apiEighteenBaseURL, ch.Channel, strVal(param["orderNo"]))
-	body, err := httpx.Default().Get(u, a.headers(ch))
+	cli, err := clientForSource(18, ch)
+	if err != nil {
+		return nil, u, err
+	}
+	body, err := cli.Get(u, a.headers(ch))
 	return body, u, err
 }
 
